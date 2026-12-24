@@ -1,0 +1,3 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+body { @apply bg-night font-sans text-slate-100; }
+:focus-visible { @apply outline outline-2 outline-cyan; }
