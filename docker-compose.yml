@@ -1,0 +1,23 @@
+services:
+  frontend:
+    build: ./frontend
+    ports: ["5173:80"]
+    depends_on: { backend: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1"] }
+  backend:
+    build: ./backend
+    env_file: { path: ./backend/.env, required: false }
+    environment: { MONGO_URI: "mongodb://mongo:27017", CHROMA_URL: "http://chroma:8000", OLLAMA_BASE_URL: "${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}" }
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["8000:8000"]
+    depends_on: { mongo: { condition: service_healthy }, chroma: { condition: service_healthy } }
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request as u;u.urlopen('http://localhost:8000/health')"] }
+  mongo:
+    image: mongo:7
+    volumes: ["mongo_data:/data/db"]
+    healthcheck: { test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"] }
+  chroma:
+    image: chromadb/chroma:1.0.0
+    volumes: ["chroma_data:/data"]
+    healthcheck: { test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"] }
+volumes: { mongo_data: {}, chroma_data: {} }
