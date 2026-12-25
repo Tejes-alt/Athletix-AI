@@ -1,0 +1,120 @@
+services:
+  frontend:
+    build: ./frontend
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./frontend/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERTS_DIR:-./infra/certs}:/etc/nginx/certs:ro
+      - ${ACME_WEBROOT_DIR:-./infra/certbot-webroot}:/var/www/certbot:ro
+    depends_on: { backend: { condition: service_healthy } }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://127.0.0.1/health/live > /dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [public, internal]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  backend:
+    build: ./backend
+    env_file: { path: ./backend/.env, required: true }
+    environment:
+      APP_ENV: "production"
+      COOKIE_SECURE: "true"
+      COOKIE_SAMESITE: "lax"
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-*}"
+      MONGO_DB: "${MONGO_DB:-athletix}"
+      MONGO_URI: "mongodb://${MONGO_APP_USER:?MONGO_APP_USER is required}:${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}@mongo:27017/${MONGO_DB:-athletix}?authSource=${MONGO_DB:-athletix}"
+      CHROMA_URL: "http://chroma:8000"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:?OLLAMA_BASE_URL is required in production}"
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL:-nomic-embed-text}"
+      VIDEO_STORAGE_DIR: "/app/private_videos"
+      EXPORT_STORAGE_DIR: "/app/private_exports"
+    volumes:
+      - videos_data:/app/private_videos
+      - exports_data:/app/private_exports
+    depends_on:
+      mongo: { condition: service_healthy }
+      chroma: { condition: service_healthy }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u;u.urlopen('http://localhost:8000/health/live')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks: [internal]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2G }
+
+  video-worker:
+    build: ./backend
+    command: ["python", "-m", "app.services.video_worker"]
+    env_file: { path: ./backend/.env, required: true }
+    environment:
+      APP_ENV: "production"
+      MONGO_DB: "${MONGO_DB:-athletix}"
+      MONGO_URI: "mongodb://${MONGO_APP_USER:?MONGO_APP_USER is required}:${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}@mongo:27017/${MONGO_DB:-athletix}?authSource=${MONGO_DB:-athletix}"
+      CHROMA_URL: "http://chroma:8000"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:?OLLAMA_BASE_URL is required in production}"
+      VIDEO_STORAGE_DIR: "/app/private_videos"
+    volumes:
+      - videos_data:/app/private_videos
+    depends_on:
+      mongo: { condition: service_healthy }
+      backend: { condition: service_healthy }
+    restart: unless-stopped
+    networks: [internal]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2G }
+
+  mongo:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: "${MONGO_ROOT_USER:?MONGO_ROOT_USER is required}"
+      MONGO_INITDB_ROOT_PASSWORD: "${MONGO_ROOT_PASSWORD:?MONGO_ROOT_PASSWORD is required}"
+      MONGO_DB: "${MONGO_DB:-athletix}"
+      MONGO_APP_USER: "${MONGO_APP_USER:?MONGO_APP_USER is required}"
+      MONGO_APP_PASSWORD: "${MONGO_APP_PASSWORD:?MONGO_APP_PASSWORD is required}"
+    volumes:
+      - mongo_data:/data/db
+      - ./infra/mongo/init-app-user.js:/docker-entrypoint-initdb.d/01-init-app-user.js:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh -u \"$$MONGO_INITDB_ROOT_USERNAME\" -p \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --quiet --eval 'db.adminCommand(\"ping\")'"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+    deploy:
+      resources:
+        limits: { cpus: "2.0", memory: 2G }
+
+  chroma:
+    image: chromadb/chroma:1.0.0
+    volumes: ["chroma_data:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    networks: [internal]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G }
+
+networks:
+  public: {}
+  internal:
+    internal: true
+
+volumes:
+  mongo_data: {}
+  chroma_data: {}
+  videos_data: {}
+  exports_data: {}

@@ -1,0 +1,38 @@
+# Dependencies & build output
+node_modules/
+dist/
+frontend/dist/
+
+# Python environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+!backend/.env.example
+
+# Generated databases, caches & model binaries
+*.sqlite3
+*.sqlite
+*.db
+backend/embedding_cache.sqlite3
+backend/models/
+!backend/models/.gitkeep
+chroma_data/
+mongo_data/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+test-results/
+test-results-*
+playwright-report/
+email_outbox.jsonl

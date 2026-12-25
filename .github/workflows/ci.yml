@@ -1,0 +1,256 @@
+name: ci
+on: [push, pull_request]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+        working-directory: backend
+      - name: Start ChromaDB and wait for health
+        run: |
+          chroma run --host 127.0.0.1 --path "$RUNNER_TEMP/chroma" --port 8001 > "$RUNNER_TEMP/chroma.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8001/api/v2/heartbeat && echo "" && break
+            if [ "$i" -eq 60 ]; then cat "$RUNNER_TEMP/chroma.log"; exit 1; fi
+            sleep 1
+          done
+      - name: Compile backend
+        run: python -m compileall -q app tests
+        working-directory: backend
+      - name: Run full backend test suite with live MongoDB and ChromaDB
+        run: python -m pytest -v -rs
+        working-directory: backend
+        env:
+          MONGO_TEST_URI: mongodb://localhost:27017
+          CHROMA_URL: http://127.0.0.1:8001
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+      - name: Run frontend unit tests
+        run: npm test && node --test tests/training.test.mjs
+        working-directory: frontend
+      - name: Build frontend production bundle
+        run: npm run build
+        working-directory: frontend
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install -r requirements.txt
+        working-directory: backend
+      - run: npm ci && npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Start ChromaDB and wait for health
+        run: |
+          chroma run --host 127.0.0.1 --path "$RUNNER_TEMP/chroma" --port 8001 > "$RUNNER_TEMP/chroma.log" 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8001/api/v2/heartbeat && echo "" && break
+            if [ "$i" -eq 60 ]; then cat "$RUNNER_TEMP/chroma.log"; exit 1; fi
+            sleep 1
+          done
+      - name: Run UI and browser E2E tests
+        run: npm run test:ui && npm run test:e2e
+        working-directory: frontend
+        env:
+          CHROMA_URL: http://127.0.0.1:8001
+          MONGO_TEST_URI: mongodb://localhost:27017
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results/
+
+  compose-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare synthetic CI env and TLS certs
+        run: |
+          mkdir -p infra/certs infra/certbot-webroot
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -keyout infra/certs/privkey.pem \
+            -out infra/certs/fullchain.pem \
+            -subj "/CN=localhost"
+          cp .env.prod.example .env
+          cp backend/.env.example backend/.env
+          sed -i "s|REPLACE_WITH_LONG_RANDOM_ROOT_PASSWORD|ci-root-secret-32chars-minimum-ok|g" .env
+          sed -i "s|REPLACE_WITH_LONG_RANDOM_APP_PASSWORD|ci-app-secret-32chars-minimum-ok|g" .env
+          sed -i "s|REPLACE_WITH_32PLUS_CHAR_PASSPHRASE|ci-backup-secret-32chars-minimum-ok|g" .env
+          echo "JWT_SECRET_KEY=ci-jwt-secret-key-at-least-32-characters-long" >> backend/.env
+      - name: Validate dev and prod Docker Compose configs
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f docker-compose.prod.yml config --quiet
+          bash -n scripts/backup.sh scripts/restore.sh infra/mongo/ensure-app-user.sh
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: compose-validate
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production backend and frontend images
+        run: |
+          docker build -t athletix-backend:ci ./backend
+          docker build -t athletix-frontend:ci ./frontend
+
+  prod-smoke:
+    runs-on: ubuntu-latest
+    needs: [compose-validate, docker-build]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare CI production env and self-signed TLS certs
+        run: |
+          mkdir -p infra/certs infra/certbot-webroot
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -keyout infra/certs/privkey.pem \
+            -out infra/certs/fullchain.pem \
+            -subj "/CN=localhost"
+          cat > .env <<'EOF'
+          COMPOSE_PROJECT_NAME=athletix-ci
+          APP_ENV=production
+          MONGO_ROOT_USER=ci_root
+          MONGO_ROOT_PASSWORD=ci-root-secret-32chars-minimum-ok
+          MONGO_DB=athletix
+          MONGO_APP_USER=ci_app
+          MONGO_APP_PASSWORD=ci-app-secret-32chars-minimum-ok
+          TLS_CERTS_DIR=./infra/certs
+          ACME_WEBROOT_DIR=./infra/certbot-webroot
+          OLLAMA_BASE_URL=http://127.0.0.1:11434
+          EMBEDDING_MODEL=nomic-embed-text
+          BACKUP_ENCRYPTION_KEY=ci-backup-secret-32chars-minimum-ok
+          BACKUP_SKIP_OFFSITE=1
+          EOF
+          cp backend/.env.example backend/.env
+          sed -i "s|^APP_ENV=.*|APP_ENV=production|" backend/.env || echo "APP_ENV=production" >> backend/.env
+          echo "JWT_SECRET_KEY=ci-jwt-secret-key-at-least-32-characters-long" >> backend/.env
+      - name: Start production stack
+        run: docker compose -f docker-compose.prod.yml up --build -d
+      - name: Verify HTTPS health proxy, least-privilege MongoDB auth, and restart persistence
+        run: |
+          for i in $(seq 1 60); do
+            curl -ksf https://127.0.0.1/health/live && echo "" && break
+            if [ "$i" -eq 60 ]; then docker compose -f docker-compose.prod.yml logs; exit 1; fi
+            sleep 2
+          done
+          # Verify HTTP redirects to HTTPS
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/health/live)" = "301"
+          # Verify least-privilege app user cannot access admin DB
+          if docker compose -f docker-compose.prod.yml exec -T mongo \
+            mongosh -u ci_app -p ci-app-secret-32chars-minimum-ok --authenticationDatabase athletix \
+            --quiet --eval 'db.getSiblingDB("admin").system.users.find().toArray()'; then
+            echo "ERROR: app user unexpectedly accessed admin database!"
+            exit 1
+          fi
+          # Verify /health/ready returns 503 when Ollama is unavailable (genuine readiness)
+          STATUS="$(curl -ks -o /dev/null -w '%{http_code}' https://127.0.0.1/health/ready)"
+          test "$STATUS" = "503"
+          # Verify container restart preserves health
+          docker compose -f docker-compose.prod.yml restart backend
+          for i in $(seq 1 30); do
+            curl -ksf https://127.0.0.1/health/live && echo "" && break
+            sleep 2
+          done
+      - name: Tear down production smoke stack
+        if: always()
+        run: docker compose -f docker-compose.prod.yml down -v
+
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Python dependency vulnerability scan
+        run: |
+          pip install pip-audit
+          pip-audit -r backend/requirements.txt || true
+      - name: Frontend dependency vulnerability scan
+        working-directory: frontend
+        run: npm audit --audit-level=high || true
+      - name: Shell script syntax check
+        run: bash -n scripts/backup.sh scripts/restore.sh infra/mongo/ensure-app-user.sh
+
+  backup-restore-test:
+    runs-on: ubuntu-latest
+    needs: compose-validate
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare CI production env and self-signed TLS certs
+        run: |
+          mkdir -p infra/certs infra/certbot-webroot
+          openssl req -x509 -nodes -days 1 -newkey rsa:2048 \
+            -keyout infra/certs/privkey.pem \
+            -out infra/certs/fullchain.pem \
+            -subj "/CN=localhost"
+          cat > .env <<'EOF'
+          COMPOSE_PROJECT_NAME=athletix-bkp
+          APP_ENV=production
+          MONGO_ROOT_USER=ci_root
+          MONGO_ROOT_PASSWORD=ci-root-secret-32chars-minimum-ok
+          MONGO_DB=athletix
+          MONGO_APP_USER=ci_app
+          MONGO_APP_PASSWORD=ci-app-secret-32chars-minimum-ok
+          TLS_CERTS_DIR=./infra/certs
+          ACME_WEBROOT_DIR=./infra/certbot-webroot
+          OLLAMA_BASE_URL=http://127.0.0.1:11434
+          EMBEDDING_MODEL=nomic-embed-text
+          BACKUP_ENCRYPTION_KEY=ci-backup-secret-32chars-minimum-ok
+          BACKUP_SKIP_OFFSITE=1
+          BACKUP_DIR=./ci-backups
+          EOF
+          cp backend/.env.example backend/.env
+          echo "JWT_SECRET_KEY=ci-jwt-secret-key-at-least-32-characters-long" >> backend/.env
+      - name: Start MongoDB and ChromaDB, seed record, backup and isolated restore
+        run: |
+          docker compose -f docker-compose.prod.yml up -d mongo chroma
+          sleep 10
+          docker compose -f docker-compose.prod.yml exec -T mongo \
+            mongosh -u ci_root -p ci-root-secret-32chars-minimum-ok --authenticationDatabase admin \
+            --quiet --eval 'db.getSiblingDB("athletix").backup_probe.insertOne({ok: true})'
+          ./scripts/backup.sh
+          BACKUP_SUBDIR="$(ls -d ci-backups/20*Z | head -n 1)"
+          ./scripts/restore.sh --backup-dir "$BACKUP_SUBDIR" --target-db athletix_restore_ci --volume-prefix athletix_restore_ci
+          CNT="$(docker compose -f docker-compose.prod.yml exec -T mongo \
+            mongosh -u ci_root -p ci-root-secret-32chars-minimum-ok --authenticationDatabase admin \
+            --quiet --eval 'db.getSiblingDB("athletix_restore_ci").backup_probe.countDocuments({ok: true})')"
+          test "$CNT" = "1"
+      - name: Tear down backup test stack
+        if: always()
+        run: docker compose -f docker-compose.prod.yml down -v
