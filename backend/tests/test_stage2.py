@@ -170,11 +170,20 @@ def memdb(monkeypatch):
     return d
 
 
-def _register(email: str, name: str = "Test Athlete", role: str = "athlete", pw: str = STRONG_PW):
-    return client.post("/api/v1/auth/register", json={
+def _register(
+    email: str,
+    name: str = "Test Athlete",
+    role: str = "athlete",
+    pw: str = STRONG_PW,
+    admin_verification_token: str | None = None,
+):
+    payload = {
         "full_name": name, "email": email, "password": pw, "password_confirm": pw,
         "role": role, "accepted_terms": True,
-    })
+    }
+    if admin_verification_token is not None:
+        payload["admin_verification_token"] = admin_verification_token
+    return client.post("/api/v1/auth/register", json=payload)
 
 
 
@@ -191,7 +200,7 @@ def _login(email: str, pw: str = STRONG_PW):
     return client.post("/api/v1/auth/login", json={"email": email, "password": pw})
 
 
-def test_register_verify_login_refresh_rotation_and_reuse_detection(memdb):
+def test_register_verify_login_refresh_rotation_and_reuse_detection(memdb, monkeypatch):
     r = _register("  Alice@Example.COM ", "Alice Runner")
     assert r.status_code == 201
     user = r.json()["user"]
@@ -203,8 +212,12 @@ def test_register_verify_login_refresh_rotation_and_reuse_detection(memdb):
 
     # Weak password & missing terms rejected
     assert _register("bad@example.com", pw="weak").status_code == 422
-    # Admin self-registration blocked
-    assert _register("adm@example.com", role="admin").status_code == 422
+    # Admin self-registration fails closed: 503 when unconfigured, 403 without valid token
+    monkeypatch.setattr(get_settings(), "admin_registration_token", "")
+    assert _register("adm@example.com", role="admin").status_code == 503
+    monkeypatch.setattr(get_settings(), "admin_registration_token", "ci-synthetic-admin-token-for-test")
+    assert _register("adm@example.com", role="admin").status_code == 403
+    assert _register("adm@example.com", role="admin", admin_verification_token="wrong-token").status_code == 403
 
     # Email verification single-use token
     v_tok = email_service.DEV_OUTBOX[-1]["meta"]["token"]

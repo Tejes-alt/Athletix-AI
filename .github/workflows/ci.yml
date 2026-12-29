@@ -187,7 +187,7 @@ jobs:
           done
       - name: Tear down production smoke stack
         if: always()
-        run: docker compose -f docker-compose.prod.yml down -v
+        run: docker compose -f docker-compose.prod.yml down
 
   security-scan:
     runs-on: ubuntu-latest
@@ -244,13 +244,13 @@ jobs:
           docker compose -f docker-compose.prod.yml exec -T mongo \
             mongosh -u ci_root -p ci-root-secret-32chars-minimum-ok --authenticationDatabase admin \
             --quiet --eval 'db.getSiblingDB("athletix").backup_probe.insertOne({ok: true})'
-          ./scripts/backup.sh
+          bash ./scripts/backup.sh
           BACKUP_SUBDIR="$(ls -d ci-backups/20*Z | head -n 1)"
-          ./scripts/restore.sh --backup-dir "$BACKUP_SUBDIR" --target-db athletix_restore_ci --volume-prefix athletix_restore_ci
+          bash ./scripts/restore.sh --backup-dir "$BACKUP_SUBDIR" --target-db athletix_restore_ci --volume-prefix athletix_restore_ci
           CNT="$(docker compose -f docker-compose.prod.yml exec -T mongo \
             mongosh -u ci_root -p ci-root-secret-32chars-minimum-ok --authenticationDatabase admin \
             --quiet --eval 'db.getSiblingDB("athletix_restore_ci").backup_probe.countDocuments({ok: true})')"
           test "$CNT" = "1"
       - name: Tear down backup test stack
         if: always()
-        run: docker compose -f docker-compose.prod.yml down -v
+        run: docker compose -f docker-compose.prod.yml down
