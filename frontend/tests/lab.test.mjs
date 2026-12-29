@@ -7,7 +7,7 @@ const a = { assessment_id: "a1", created_at: "2026-03-01T10:00:00Z", status: "co
   landmarks: { left_knee: { detected: true, visibility: 0.9 }, right_knee: { detected: false, visibility: 0.1 } }, positives: ["Good"], concerns: [], next_steps: [], limitations: [], image: { warnings: [] } };
 
 test("lab: validate, fail, retry, report, history, delete, mobile", async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   try {
     const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
     page.setDefaultTimeout(10_000);
@@ -33,7 +33,7 @@ test("lab: validate, fail, retry, report, history, delete, mobile", async () => 
     page.once("dialog", (d) => d.accept()); await page.getByRole("button", { name: "Delete assessment" }).click(); await see("Assessment deleted."); await noScroll();
     await page.getByRole("link", { name: /Open report/ }).click(); await see("Joint angles");
     await page.goBack(); await page.getByRole("heading", { name: "Assessment history" }).waitFor();
-    await page.getByRole("button", { name: "Toggle navigation" }).click(); await page.getByRole("link", { name: "Dashboard" }).waitFor();
+    await page.getByRole("button", { name: "Toggle navigation" }).click(); await page.getByRole("link", { name: "Overview" }).waitFor();
   } finally {
     await browser.close();
   }

@@ -59,7 +59,7 @@ test("analytics: charts, labels, excluded note and data table", async () => {
   await see("Not measured");
   const chart = page.getByRole("img", { name: /Knee angle by assessment/ });
   await chart.focus(); await page.keyboard.press("ArrowRight");
-  await see("Left knee 100°, Right knee not measured");
+  await see("Left knee 100° · Right knee not measured");
   assert.equal(last("/api/v1/usage/assessments").get("tz").length > 0, true);
 });
 
@@ -145,7 +145,8 @@ test("coach: list and history load errors can be retried; Retry label only for a
 
 test("navigation: every item opens a page with one h1 and its own title", async () => {
   await page.setViewportSize({ width: 1366, height: 768 }); await open("/");
-  const names = ["Performance Lab", "New Assessment", "Assessment History", "Technique Comparison", "AI Coach", "Training Arena", "Training Plan", "Athlete Evolution", "Digital Twin", "Research Lab", "Usage Analytics", "Settings", "Dashboard"];
+  await page.getByRole("button", { name: "More Tools" }).click();
+  const names = ["Performance Lab", "New Assessment", "Assessment History", "Technique Comparison", "AI Coach", "Training Arena", "Training Plans", "Athlete Evolution", "Digital Twin", "Research Lab", "Usage Analytics", "Settings", "Overview"];
   for (const name of names) {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: new RegExp(`^${name}( Soon)?$`) }).click();
     await page.waitForFunction((n) => document.title.startsWith(n), name);
@@ -173,7 +174,7 @@ test("a page that fails to render keeps the navigation usable", async () => {
   table["GET /api/v1/analysis/history"] = [200, [{ assessment_id: "broken", created_at: when }]];
   await page.setViewportSize({ width: 1366, height: 768 }); await open("/");
   await see("This page could not be displayed.");
-  await page.getByRole("link", { name: "Settings" }).click(); await see("Coming soon");
+  await page.getByRole("link", { name: "Settings" }).click(); await see("Account, data retention, security sessions, and preferences require an authenticated session.");
 });
 
 test("coach: text typed while waiting survives the reply", async () => {

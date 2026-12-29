@@ -57,7 +57,16 @@ export function TrainingPlans() {
     }
   };
 
-  if (!user) return <Empty>Please <Link to="/login" className="link">sign in</Link> to manage training plans.</Empty>;
+  if (!user) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Training Plans">
+          Periodized multi-week training plans with explicit phases, weekly schedules, and version history.
+        </PageHeader>
+        <Empty>Please <Link to="/login" className="link">sign in</Link> to manage training plans.</Empty>
+      </div>
+    );
+  }
   if (loading) return <Loading>Loading training plans…</Loading>;
 
   return (

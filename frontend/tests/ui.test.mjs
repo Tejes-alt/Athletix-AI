@@ -41,7 +41,7 @@ const open = (path) => page.goto(BASE + path);
 const openAi = async () => { await open("/usage"); await page.getByRole("tab", { name: "AI requests" }).click(); };
 const called = (method, path) => calls.filter((c) => c.method === method && c.path === path);
 
-before(async () => { browser = await chromium.launch(); });
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH }); });
 after(async () => { await browser?.close(); });
 beforeEach(async () => {
   page = await browser.newPage();
