@@ -243,9 +243,11 @@ jobs:
           pip install pip-audit
           pip-audit -r backend/requirements.txt
       - name: Frontend dependency vulnerability scan
+        if: ${{ !cancelled() }}
         working-directory: frontend
         run: npm audit --audit-level=high
       - name: Shell script syntax check
+        if: ${{ !cancelled() }}
         run: bash -n scripts/backup.sh scripts/restore.sh infra/mongo/ensure-app-user.sh
 
   backup-restore-test:
