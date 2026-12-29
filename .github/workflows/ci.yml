@@ -88,19 +88,31 @@ jobs:
       - name: Run UI browser tests
         working-directory: frontend
         run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > "$RUNNER_TEMP/vite-ui.log" 2>&1 &
+          UI_PORT=5174
+          ./node_modules/.bin/vite --host 127.0.0.1 --port "$UI_PORT" --strictPort > "$RUNNER_TEMP/vite-ui.log" 2>&1 &
           VITE_PID=$!
           cleanup() {
-            kill "$VITE_PID" 2>/dev/null || true
-            wait "$VITE_PID" 2>/dev/null || true
+            if kill -0 "$VITE_PID" 2>/dev/null; then
+              kill "$VITE_PID" 2>/dev/null || true
+              for _ in $(seq 1 20); do
+                kill -0 "$VITE_PID" 2>/dev/null || break
+                sleep 0.25
+              done
+              kill -9 "$VITE_PID" 2>/dev/null || true
+              wait "$VITE_PID" 2>/dev/null || true
+            fi
+            for _ in $(seq 1 20); do
+              curl -sf "http://127.0.0.1:${UI_PORT}" > /dev/null 2>&1 || break
+              sleep 0.25
+            done
           }
           trap cleanup EXIT
           for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:5173 > /dev/null && break
+            curl -sf "http://127.0.0.1:${UI_PORT}" > /dev/null && break
             if [ "$i" -eq 60 ]; then cat "$RUNNER_TEMP/vite-ui.log"; exit 1; fi
             sleep 1
           done
-          BASE_URL=http://127.0.0.1:5173 npm run test:ui
+          BASE_URL="http://127.0.0.1:${UI_PORT}" npm run test:ui
       - name: Run Playwright E2E tests
         run: npm run test:e2e
         working-directory: frontend
