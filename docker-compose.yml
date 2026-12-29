@@ -19,8 +19,10 @@ services:
       CHROMA_URL: "http://chroma:8000"
       OLLAMA_BASE_URL: "${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}"
       VIDEO_STORAGE_DIR: "/app/private_videos"
+      EXPORT_STORAGE_DIR: "/app/private_exports"
     volumes:
       - videos_data:/app/private_videos
+      - exports_data:/app/private_exports
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -41,9 +43,12 @@ services:
     environment:
       MONGO_URI: "mongodb://mongo:27017"
       CHROMA_URL: "http://chroma:8000"
+      OLLAMA_BASE_URL: "${OLLAMA_DOCKER_URL:-http://host.docker.internal:11434}"
       VIDEO_STORAGE_DIR: "/app/private_videos"
     volumes:
       - videos_data:/app/private_videos
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       mongo:
         condition: service_healthy
@@ -69,3 +74,4 @@ volumes:
   mongo_data: {}
   chroma_data: {}
   videos_data: {}
+  exports_data: {}

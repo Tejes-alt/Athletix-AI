@@ -18,7 +18,8 @@ import { live, primaryNav, routes, secondaryGroups } from "../app/routes";
 import { useAuth } from "../context/AuthContext";
 import { useApi } from "../services/useApi";
 import { Loading, PageBoundary } from "../components/ui";
-import type { Athlete, Health } from "../types/api";
+import athletixLogo from "../assets/athletix-logo.jpg";
+import type { Athlete } from "../types/api";
 
 type NotificationItem = {
   notification_id: string;
@@ -49,7 +50,6 @@ export function Shell() {
   const navigate = useNavigate();
   const { user, logout, authFetch } = useAuth();
   const athlete = useApi<Athlete>("/api/v1/athletes/me");
-  const health = useApi<Health>("/health");
 
   const resolvedPath = pathname === "/settings" ? "/profile" : pathname === "/training/plan" ? "/training/plans" : pathname;
   const page = routes.find((r) => r.path === resolvedPath);
@@ -60,7 +60,7 @@ export function Shell() {
   // Sync browser title
   useEffect(() => {
     const label = page?.label ?? (pathname.startsWith("/training/session/") ? "Active Workout" : "Page not found");
-    document.title = `${label} · Athletix AI`;
+    document.title = `${label} · ATHLETIX AI`;
   }, [page, pathname]);
 
   // Expand secondary group automatically when visiting one of its routes
@@ -141,14 +141,6 @@ export function Shell() {
   const displayName = user?.full_name ?? athlete.data?.display_name ?? (athlete.error ? "Guest" : "Loading…");
   const displayRole = user ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : athlete.data?.mode === "development" ? "Development" : "Not signed in";
 
-  const systemStatus: "online" | "degraded" | "offline" = health.error
-    ? "offline"
-    : health.data?.overall === "healthy" || health.data?.status === "ok"
-      ? "online"
-      : health.data
-        ? "degraded"
-        : "online";
-
   const hide = slim ? "md:sr-only" : "";
 
   const handleLogout = async () => {
@@ -185,21 +177,24 @@ export function Shell() {
           slim ? "md:w-[4.75rem]" : "md:w-[15.75rem]"
         }`}
       >
-        {/* Brand mark matching approved Figma */}
-        <div className="flex h-[4.5rem] items-center justify-between border-b border-line/60 px-4">
-          <Link to="/" className="flex items-center gap-3 overflow-hidden" onClick={() => setOpen(false)}>
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-lime text-obsidian">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M5 19 11.5 5 18 19" />
-                <path d="M8.5 14h6.5" />
-              </svg>
-            </span>
-            <span className={`min-w-0 leading-tight ${hide}`}>
+        {/* Official ATHLETIX AI Brand Logo */}
+        <div className={`flex h-[4.5rem] items-center justify-between border-b border-line/60 px-4 ${slim ? "md:justify-center md:px-2" : ""}`}>
+          <Link
+            to="/"
+            aria-label="ATHLETIX AI Home"
+            className={`flex min-w-0 items-center gap-3 overflow-hidden ${slim ? "md:justify-center md:gap-0" : ""}`}
+            onClick={() => setOpen(false)}
+          >
+            <img
+              src={athletixLogo}
+              alt="ATHLETIX AI"
+              className={`h-9 w-auto shrink-0 rounded-lg border border-line/50 bg-[#0b0e14] object-contain ${
+                slim ? "md:h-auto md:max-h-10 md:w-full" : ""
+              }`}
+            />
+            <span className={`min-w-0 leading-tight ${slim ? "md:hidden" : ""}`}>
               <span className="block font-display text-[15px] font-bold tracking-[0.04em] text-ink">
                 ATHLETIX <span className="text-lime">AI</span>
-              </span>
-              <span className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted">
-                Performance OS
               </span>
             </span>
           </Link>
@@ -296,18 +291,11 @@ export function Shell() {
           </div>
         </div>
 
-        {/* Workspace badge & Collapse sidebar control */}
-        <div className="border-t border-line/60 p-3 space-y-2">
-          <div className={`rounded-xl border border-line bg-surface/90 p-3 ${slim ? "md:hidden" : ""}`}>
-            <p className="flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-lime">
-              <span className="h-1.5 w-1.5 rounded-full bg-lime" aria-hidden="true" />
-              {user ? "Active Workspace" : "Development Mode"}
-            </p>
-            <p className="mt-1 text-xs leading-snug text-muted">Obsidian Performance System</p>
-          </div>
+        {/* Collapse sidebar control */}
+        <div className="hidden border-t border-line/60 p-3 md:block">
           <button
             type="button"
-            className="hidden min-h-[2.5rem] w-full items-center justify-center gap-2 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-ink md:flex"
+            className="flex min-h-[2.5rem] w-full items-center justify-center gap-2 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-elevated hover:text-ink"
             aria-label="Collapse sidebar"
             aria-pressed={slim}
             onClick={() => setSlim((v) => !v)}
@@ -360,23 +348,6 @@ export function Shell() {
                 ⌘K
               </kbd>
             </button>
-
-            {/* System Online Status Pill (live /health data) */}
-            <Link
-              to="/usage"
-              title="View system status and telemetry"
-              className="hidden min-h-[2.35rem] items-center gap-2 rounded-full border border-line bg-surface px-3.5 font-mono text-[11px] uppercase tracking-[0.12em] text-muted transition-colors hover:border-edge sm:inline-flex"
-            >
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${
-                  systemStatus === "online" ? "bg-lime" : systemStatus === "degraded" ? "bg-warn" : "bg-danger"
-                }`}
-              />
-              <span>
-                {systemStatus === "online" ? "System Online" : systemStatus === "degraded" ? "Degraded" : "Offline"}
-              </span>
-            </Link>
 
             {/* Notifications */}
             <div className="relative">

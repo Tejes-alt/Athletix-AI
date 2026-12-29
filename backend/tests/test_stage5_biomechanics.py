@@ -89,6 +89,18 @@ class _MemCol:
                 raise DuplicateKeyError(f"Duplicate {uf}")
         self.rows.append(d)
 
+    async def replace_one(self, q, doc, upsert=False):
+        d = dict(doc)
+        for i, r in enumerate(self.rows):
+            if self._match(r, q):
+                d.setdefault("_id", r.get("_id", str(i + 1)))
+                self.rows[i] = d
+                return type("Res", (), {"matched_count": 1, "modified_count": 1})()
+        if upsert:
+            await self.insert_one(d)
+            return type("Res", (), {"matched_count": 0, "modified_count": 0})()
+        return type("Res", (), {"matched_count": 0, "modified_count": 0})()
+
     async def find_one(self, q, proj=None):
         for r in self.rows:
             if self._match(r, q):

@@ -16,6 +16,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.prod.example
 !backend/.env.example
 
 # Generated databases, caches & model binaries

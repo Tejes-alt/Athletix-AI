@@ -74,6 +74,12 @@ def apply_multiple_comparison_correction(p_values: list[float], method: str = "b
 
 def estimate_sample_size(design: str, effect_size_d: float, alpha: float = 0.05, power: float = 0.80) -> dict[str, Any]:
     """Normal-approximation power analysis for paired or independent two-sided t-test."""
+    if effect_size_d <= 0:
+        raise ValueError("effect_size_d must be greater than 0")
+    if not (0.0 < alpha < 1.0):
+        raise ValueError("alpha must be between 0 and 1")
+    if not (0.0 < power < 1.0):
+        raise ValueError("power must be between 0 and 1")
     z_alpha = float(stats.norm.ppf(1.0 - alpha / 2.0))
     z_beta = float(stats.norm.ppf(power))
     if design == "paired_ttest":
@@ -145,11 +151,12 @@ def run_analysis(
             se = d_sd / math.sqrt(n)
             t_crit = float(stats.t.ppf(1.0 - alpha / 2.0, df=n - 1))
             ci = [_safe_float(diff.mean() - t_crit * se), _safe_float(diff.mean() + t_crit * se)]
+            ci_level = round(1.0 - alpha, 6)
             return {
                 **base, "status": "ok", "sample_size": n, "df": n - 1,
                 "statistic": _safe_float(t_stat), "p_value": _safe_float(p_val),
                 "effect_size": {"name": "cohens_dz", "value": _safe_float(cohens_dz)},
-                "confidence_interval_95": ci, "mean_difference": _safe_float(diff.mean()),
+                "confidence_level": ci_level, "confidence_interval": ci, "mean_difference": _safe_float(diff.mean()),
                 "assumptions": assumptions, "warnings": warnings,
                 "interpretation_note": "Statistical significance (p < alpha) does not guarantee practical magnitude or prove causation.",
             }
@@ -225,9 +232,10 @@ def run_analysis(
                 se = 1.0 / math.sqrt(n - 3)
                 z_c = float(stats.norm.ppf(1.0 - alpha / 2.0))
                 ci = [_safe_float(math.tanh(z - z_c * se)), _safe_float(math.tanh(z + z_c * se))]
+            ci_level = round(1.0 - alpha, 6)
             return {
                 **base, "status": "ok", "sample_size": n, "statistic": _safe_float(r),
-                "p_value": _safe_float(p_val), "confidence_interval_95": ci,
+                "p_value": _safe_float(p_val), "confidence_level": ci_level, "confidence_interval": ci,
                 "assumptions": ["Correlation measures linear association, NOT causation."], "warnings": warnings,
             }
         if method == "spearman":
@@ -252,10 +260,16 @@ def run_analysis(
         table = pd.crosstab(df[x_column], df[y_column])
         if table.shape[0] < 2 or table.shape[1] < 2:
             return {**base, "status": "insufficient_data", "warnings": ["Need at least a 2x2 contingency table."]}
-        chi2, p_val, dof, _ = stats.chi2_contingency(table)
+        chi2, p_val, dof, expected = stats.chi2_contingency(table)
+        min_expected = float(np.min(expected))
+        if min_expected < 5.0:
+            warnings.append(
+                f"Low expected cell frequency detected (min={min_expected:.2f} < 5); chi-square approximation may be unreliable. Consider Fisher's exact test for 2x2 tables."
+            )
         return {
             **base, "status": "ok", "sample_size": int(len(df)), "df": int(dof),
             "statistic": _safe_float(chi2), "p_value": _safe_float(p_val),
+            "min_expected_frequency": _safe_float(min_expected),
             "assumptions": ["Expected cell frequencies should generally be >= 5."], "warnings": warnings,
         }
 

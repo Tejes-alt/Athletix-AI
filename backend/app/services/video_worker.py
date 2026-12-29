@@ -289,13 +289,21 @@ async def process_job(job: dict, worker_id: str) -> dict[str, Any]:
             "created_at": ts,
             "updated_at": ts,
         }
-        await d.video_assessments.insert_one(assessment)
-        await d.pose_landmark_sequences.insert_one({
-            "assessment_id": assessment_id,
-            "athlete_id": athlete_id,
-            "timeline": timeline,
-            "created_at": ts,
-        })
+        await d.video_assessments.replace_one(
+            {"assessment_id": assessment_id},
+            assessment,
+            upsert=True,
+        )
+        await d.pose_landmark_sequences.replace_one(
+            {"assessment_id": assessment_id},
+            {
+                "assessment_id": assessment_id,
+                "athlete_id": athlete_id,
+                "timeline": timeline,
+                "created_at": ts,
+            },
+            upsert=True,
+        )
 
         duration_s = round((_now() - started_at).total_seconds(), 3)
         await d.video_processing_jobs.update_one(

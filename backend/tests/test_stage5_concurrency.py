@@ -35,6 +35,16 @@ class _JobsCol:
                 raise DuplicateKeyError("Duplicate (athlete_id, idempotency_key)")
         self.rows.append(d)
 
+    async def replace_one(self, q: dict, doc: dict, upsert: bool = False):
+        d = dict(doc)
+        for i, r in enumerate(self.rows):
+            if self._match(r, q):
+                self.rows[i] = d
+                return type("R", (), {"matched_count": 1})()
+        if upsert:
+            await self.insert_one(d)
+        return type("R", (), {"matched_count": 0})()
+
     def find(self, q: dict):
         return _Cur([dict(r) for r in self.rows if self._match(r, q)])
 

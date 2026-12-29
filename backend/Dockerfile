@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && useradd --uid 10001 --gid athletix --create-home --shell /usr/sbin/nologin athletix
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --default-timeout=300 --retries=10 -r requirements.txt
 
 COPY --chown=athletix:athletix app app
 COPY --chown=athletix:athletix scripts scripts

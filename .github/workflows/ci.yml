@@ -200,10 +200,10 @@ jobs:
       - name: Python dependency vulnerability scan
         run: |
           pip install pip-audit
-          pip-audit -r backend/requirements.txt || true
+          pip-audit -r backend/requirements.txt
       - name: Frontend dependency vulnerability scan
         working-directory: frontend
-        run: npm audit --audit-level=high || true
+        run: npm audit --audit-level=high
       - name: Shell script syntax check
         run: bash -n scripts/backup.sh scripts/restore.sh infra/mongo/ensure-app-user.sh
 
