@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Download, LogOut, Shield, Trash2, User } from "lucide-react";
 import { Badge, ErrorNote, Loading, PageHeader, ProgressBar, Tabs } from "../components/ui";
@@ -11,6 +11,10 @@ export function Profile() {
   const { user, loading, logout, authFetch } = useAuth();
   const [tab, setTab] = useState<SettingsTab>("profile");
   const [profile, setProfile] = useState<Record<string, any>>({});
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const profileDirtyRef = useRef(false);
+  const profileReqRef = useRef(0);
   const [completion, setCompletion] = useState<{ percentage: number; missing_fields: { field: string; label: string }[] } | null>(null);
   const [measurements, setMeasurements] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -87,29 +91,69 @@ export function Profile() {
     await logout();
   }
 
+  const updateProfileField = (patch: Record<string, any>) => {
+    profileDirtyRef.current = true;
+    setProfile((prev) => ({ ...prev, ...patch }));
+  };
+
+  async function loadCompletion() {
+    const r = await authFetch("/api/v1/athletes/me/completion");
+    if (r.ok) setCompletion(await r.json());
+  }
+
+  async function loadMeasurements() {
+    const r = await authFetch("/api/v1/athletes/me/measurements");
+    if (r.ok) {
+      const m = await r.json();
+      setMeasurements(Array.isArray(m) ? m : []);
+    }
+  }
+
   async function loadAll() {
     if (!user) return;
+    const reqId = ++profileReqRef.current;
     setError("");
+    setProfileLoading(true);
     loadExports();
     try {
-      const [p, c, m, s, co] = await Promise.all([
-        authFetch("/api/v1/athletes/me/profile").then((r) => r.json()),
-        authFetch("/api/v1/athletes/me/completion").then((r) => r.json()),
-        authFetch("/api/v1/athletes/me/measurements").then((r) => r.json()),
-        authFetch("/api/v1/auth/sessions").then((r) => r.json()),
-        authFetch("/api/v1/athletes/me/coaches").then((r) => r.json()),
+      const [pRes, cRes, mRes, sRes, coRes] = await Promise.all([
+        authFetch("/api/v1/athletes/me/profile"),
+        authFetch("/api/v1/athletes/me/completion"),
+        authFetch("/api/v1/athletes/me/measurements"),
+        authFetch("/api/v1/auth/sessions"),
+        authFetch("/api/v1/athletes/me/coaches"),
       ]);
-      setProfile(p ?? {});
-      setCompletion(c);
-      setMeasurements(Array.isArray(m) ? m : []);
-      setSessions(Array.isArray(s) ? s : []);
-      setCoaches(Array.isArray(co) ? co : []);
+      if (pRes.ok) {
+        const p = await pRes.json();
+        if (reqId === profileReqRef.current && !profileDirtyRef.current) {
+          setProfile(p ?? {});
+        }
+      } else {
+        const body = await pRes.json().catch(() => null);
+        setError(body?.detail ?? `Could not load profile (HTTP ${pRes.status})`);
+      }
+      if (cRes.ok) setCompletion(await cRes.json());
+      if (mRes.ok) {
+        const m = await mRes.json();
+        setMeasurements(Array.isArray(m) ? m : []);
+      }
+      if (sRes.ok) {
+        const s = await sRes.json();
+        setSessions(Array.isArray(s) ? s : []);
+      }
+      if (coRes.ok) {
+        const co = await coRes.json();
+        setCoaches(Array.isArray(co) ? co : []);
+      }
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      if (reqId === profileReqRef.current) setProfileLoading(false);
     }
   }
 
   useEffect(() => {
+    profileDirtyRef.current = false;
     loadAll();
   }, [user?.id]);
 
@@ -135,27 +179,40 @@ export function Profile() {
 
   async function saveProfile(e: FormEvent) {
     e.preventDefault();
+    if (profileLoading || savingProfile) return;
     setError("");
     setNote("");
-    const r = await authFetch("/api/v1/athletes/me", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        full_name: profile.full_name,
-        date_of_birth: profile.date_of_birth || undefined,
-        country: profile.country || undefined,
-        primary_sport: profile.primary_sport || undefined,
-        experience_level: profile.experience_level || undefined,
-        training_frequency_per_week: profile.training_frequency_per_week ? Number(profile.training_frequency_per_week) : undefined,
-        unit_system: profile.unit_system || "metric",
-        coach_data_sharing_consent: !!profile.coach_data_sharing_consent,
-      }),
-    });
-    const b = await r.json().catch(() => null);
-    if (!r.ok) setError(b?.detail ?? `HTTP ${r.status}`);
-    else {
+    setSavingProfile(true);
+    try {
+      const r = await authFetch("/api/v1/athletes/me", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: profile.full_name,
+          date_of_birth: profile.date_of_birth || undefined,
+          country: profile.country || undefined,
+          primary_sport: profile.primary_sport || undefined,
+          experience_level: profile.experience_level || undefined,
+          training_frequency_per_week: profile.training_frequency_per_week ? Number(profile.training_frequency_per_week) : undefined,
+          unit_system: profile.unit_system || "metric",
+          coach_data_sharing_consent: !!profile.coach_data_sharing_consent,
+        }),
+      });
+      const b = await r.json().catch(() => null);
+      if (!r.ok) {
+        setError(b?.detail ?? `HTTP ${r.status}`);
+        return;
+      }
+      // Invalidate any earlier in-flight loadAll() profile fetch so it cannot overwrite the saved record.
+      profileReqRef.current += 1;
+      profileDirtyRef.current = false;
+      if (b && typeof b === "object") {
+        setProfile(b);
+      }
       setNote("Profile saved.");
-      loadAll();
+      await loadCompletion();
+    } finally {
+      setSavingProfile(false);
     }
   }
 
@@ -178,7 +235,7 @@ export function Profile() {
     else {
       setMForm({ height: "", weight: "", unit_system: mForm.unit_system, notes: "" });
       setNote("Measurement recorded.");
-      loadAll();
+      await Promise.all([loadMeasurements(), loadCompletion()]);
     }
   }
 
@@ -273,60 +330,62 @@ export function Profile() {
         onChange={setTab}
       >
         {tab === "profile" && (
-          <form className="card grid gap-4 sm:grid-cols-2" onSubmit={saveProfile}>
-            <h2 className="flex items-center gap-2 font-display text-lg font-semibold sm:col-span-2">
-              <User size={17} className="text-lime" aria-hidden="true" />
-              Personal &amp; Athletic Details
-            </h2>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Full name
-              <input type="text" className="obs-input" value={profile.full_name ?? ""} onChange={(e) => setProfile({ ...profile, full_name: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Date of birth
-              <input type="date" className="obs-input" value={profile.date_of_birth ?? ""} onChange={(e) => setProfile({ ...profile, date_of_birth: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Country
-              <input type="text" className="obs-input" value={profile.country ?? ""} onChange={(e) => setProfile({ ...profile, country: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Primary sport
-              <input type="text" className="obs-input" value={profile.primary_sport ?? ""} onChange={(e) => setProfile({ ...profile, primary_sport: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Experience level
-              <select className="obs-input" value={profile.experience_level ?? ""} onChange={(e) => setProfile({ ...profile, experience_level: e.target.value })}>
-                <option value="">Select</option>
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-                <option value="elite">Elite</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Training days / week
-              <input type="number" min={0} max={21} className="obs-input" value={profile.training_frequency_per_week ?? ""} onChange={(e) => setProfile({ ...profile, training_frequency_per_week: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
-              Unit system
-              <select className="obs-input" value={profile.unit_system ?? "metric"} onChange={(e) => setProfile({ ...profile, unit_system: e.target.value })}>
-                <option value="metric">Metric (cm / kg)</option>
-                <option value="imperial">Imperial (in / lb)</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2.5 text-sm text-ink sm:col-span-2 pt-1">
-              <input
-                type="checkbox"
-                className="h-4 w-4 min-h-0 accent-lime"
-                checked={!!profile.coach_data_sharing_consent}
-                onChange={(e) => setProfile({ ...profile, coach_data_sharing_consent: e.target.checked })}
-              />
-              Allow assigned coaches to access my training profile and assessments.
-            </label>
-            <div className="sm:col-span-2">
-              <button className="btn-primary" type="submit">Save profile</button>
-            </div>
+          <form className="card" onSubmit={saveProfile} aria-busy={profileLoading || savingProfile}>
+            <fieldset disabled={profileLoading || savingProfile} className="grid gap-4 sm:grid-cols-2 min-w-0 border-0 p-0 m-0">
+              <h2 className="flex items-center gap-2 font-display text-lg font-semibold sm:col-span-2">
+                <User size={17} className="text-lime" aria-hidden="true" />
+                Personal &amp; Athletic Details
+              </h2>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Full name
+                <input type="text" className="obs-input" value={profile.full_name ?? ""} onChange={(e) => updateProfileField({ full_name: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Date of birth
+                <input type="date" className="obs-input" value={profile.date_of_birth ?? ""} onChange={(e) => updateProfileField({ date_of_birth: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Country
+                <input type="text" className="obs-input" value={profile.country ?? ""} onChange={(e) => updateProfileField({ country: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Primary sport
+                <input type="text" className="obs-input" value={profile.primary_sport ?? ""} onChange={(e) => updateProfileField({ primary_sport: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Experience level
+                <select className="obs-input" value={profile.experience_level ?? ""} onChange={(e) => updateProfileField({ experience_level: e.target.value })}>
+                  <option value="">Select</option>
+                  <option value="beginner">Beginner</option>
+                  <option value="intermediate">Intermediate</option>
+                  <option value="advanced">Advanced</option>
+                  <option value="elite">Elite</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Training days / week
+                <input type="number" min={0} max={21} className="obs-input" value={profile.training_frequency_per_week ?? ""} onChange={(e) => updateProfileField({ training_frequency_per_week: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-mono uppercase tracking-wider text-muted">
+                Unit system
+                <select className="obs-input" value={profile.unit_system ?? "metric"} onChange={(e) => updateProfileField({ unit_system: e.target.value })}>
+                  <option value="metric">Metric (cm / kg)</option>
+                  <option value="imperial">Imperial (in / lb)</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-2.5 text-sm text-ink sm:col-span-2 pt-1">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 min-h-0 accent-lime"
+                  checked={!!profile.coach_data_sharing_consent}
+                  onChange={(e) => updateProfileField({ coach_data_sharing_consent: e.target.checked })}
+                />
+                Allow assigned coaches to access my training profile and assessments.
+              </label>
+              <div className="sm:col-span-2">
+                <button className="btn-primary" type="submit">{savingProfile ? "Saving…" : "Save profile"}</button>
+              </div>
+            </fieldset>
           </form>
         )}
 

@@ -9,18 +9,32 @@ async function apiAs(page: Page, email: string) {
 }
 
 test("athlete onboarding, profile update and measurement", async ({ page }) => {
-  await verifiedUser(page, "onboard");
+  const email = await verifiedUser(page, "onboard");
   await page.getByLabel("Primary sport").fill("Weightlifting");
   await page.getByLabel("Experience level").selectOption("intermediate");
+  const saveResp = page.waitForResponse((r) => r.url().endsWith("/api/v1/athletes/me") && r.request().method() === "PUT");
   await page.getByRole("button", { name: "Save profile" }).click();
+  expect((await saveResp).status()).toBe(200);
   await expect(page.getByRole("status")).toContainText("Profile saved.");
+
   await page.getByRole("tab", { name: "Measurements" }).click();
   await page.getByPlaceholder("Height (cm)").fill("180");
   await page.getByPlaceholder("Weight (kg)").fill("81");
   await page.getByRole("button", { name: "Add measurement" }).click();
   await expect(page.getByText(/180 cm · 81 kg/)).toBeVisible();
+
+  await page.getByRole("tab", { name: "Profile & Preferences" }).click();
+  await expect(page.getByLabel("Primary sport")).toHaveValue("Weightlifting");
+  await expect(page.getByLabel("Experience level")).toHaveValue("intermediate");
+
   await page.reload();
   await expect(page.getByLabel("Primary sport")).toHaveValue("Weightlifting");
+  await expect(page.getByLabel("Experience level")).toHaveValue("intermediate");
+
+  const api = await apiAs(page, email);
+  const persisted = await api.get("/api/v1/athletes/me/profile").then((r) => r.json());
+  expect(persisted.primary_sport).toBe("Weightlifting");
+  expect(persisted.experience_level).toBe("intermediate");
 });
 
 test("invite, assign, authorised access, refusal, consent withdrawal", async ({ browser }) => {
