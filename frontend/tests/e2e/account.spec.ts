@@ -13,7 +13,8 @@ test.describe("registration and login", () => {
     await page.goto(`/verify-email?token=${await emailedToken(email, "email_verification")}`);
     await expect(page.getByRole("status")).toContainText(/verified/i);
     await signIn(page, email);
-    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page).toHaveURL(/\/$/);
+    await page.goto("/profile");
     await expect(page.getByText(email, { exact: true })).toBeVisible();
     await expect(page.getByText("athlete", { exact: true })).toBeVisible();
     await expect(page.getByText("verified", { exact: true })).toBeVisible();
@@ -93,7 +94,7 @@ test.describe("password recovery", () => {
     await signIn(page, email, PASSWORD);
     await expect(page.getByRole("alert")).toContainText(/invalid email or password/i);
     await signIn(page, email, NEW_PASSWORD);
-    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test("an invalid reset token is rejected", async ({ page }) => {
@@ -136,6 +137,6 @@ test.describe("account management", () => {
     await page.getByRole("button", { name: "Cancel account deletion" }).click();
     await expect(page.getByRole("status")).toContainText(/cancelled/i);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(/\/profile$/);
+    await expect(page).toHaveURL(/\/$/);
   });
 });

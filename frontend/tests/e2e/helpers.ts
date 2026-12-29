@@ -56,7 +56,8 @@ export async function verifiedUser(page: Page, tag: string, role: "athlete" | "c
   await page.goto(`/verify-email?token=${await emailedToken(email, "email_verification")}`);
   await expect(page.getByRole("status")).toContainText(/verified/i);
   await signIn(page, email);
-  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto("/profile");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   return email;
 }
