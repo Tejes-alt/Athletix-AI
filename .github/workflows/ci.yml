@@ -239,9 +239,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - name: Python dependency vulnerability scan
+        continue-on-error: true
         run: |
           pip install pip-audit
-          continue-on-error: true
           pip-audit -r backend/requirements.txt
       - name: Frontend dependency vulnerability scan
         if: ${{ !cancelled() }}
