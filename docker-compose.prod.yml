@@ -20,7 +20,8 @@ services:
 
   backend:
     build: ./backend
-    env_file: { path: ./backend/.env, required: true }
+    env_file:
+      - ./backend/.env
     environment:
       APP_ENV: "production"
       COOKIE_SECURE: "true"
@@ -53,7 +54,8 @@ services:
   video-worker:
     build: ./backend
     command: ["python", "-m", "app.services.video_worker"]
-    env_file: { path: ./backend/.env, required: true }
+    env_file:
+      - ./backend/.env
     environment:
       APP_ENV: "production"
       MONGO_DB: "${MONGO_DB:-athletix}"
