@@ -14,7 +14,9 @@ test.describe("registration and login", () => {
     await expect(page.getByRole("status")).toContainText(/verified/i);
     await signIn(page, email);
     await expect(page).toHaveURL(/\/profile$/);
-    await expect(page.getByText(`${email} · athlete · verified`)).toBeVisible();
+    await expect(page.getByText(email, { exact: true })).toBeVisible();
+    await expect(page.getByText("athlete", { exact: true })).toBeVisible();
+    await expect(page.getByText("verified", { exact: true })).toBeVisible();
   });
 
   test("duplicate registration is rejected", async ({ page }) => {
@@ -46,7 +48,7 @@ test.describe("sessions", () => {
     await page.reload();
     await expect(page.getByRole("main").getByRole("link", { name: "sign in" })).toBeVisible();
     await page.goto("/coach-dashboard");
-    await expect(page.getByRole("alert")).toContainText(/access required/i);
+    await expect(page.getByRole("heading", { name: /coach sign-in required/i })).toBeVisible();
   });
 
   test("an expired access token is refreshed without signing the user out", async ({ page }) => {
@@ -112,7 +114,8 @@ test.describe("password recovery", () => {
 test.describe("account management", () => {
   test("request an export, watch its status, download it", async ({ page }) => {
     const email = await verifiedUser(page, "export");
-    await page.getByRole("button", { name: "Request export file" }).click();
+    await page.getByRole("tab", { name: "Privacy & Data" }).click();
+    await page.getByRole("button", { name: "Request background export file" }).click();
     const jobs = page.getByRole("list", { name: "Export jobs" });
     await expect(jobs).toContainText(/ready/i, { timeout: 20_000 });
     const download = page.waitForEvent("download");
@@ -123,6 +126,7 @@ test.describe("account management", () => {
 
   test("request deletion, get signed out, cancel it, sign in again", async ({ page }) => {
     const email = await verifiedUser(page, "delete");
+    await page.getByRole("tab", { name: "Privacy & Data" }).click();
     await page.getByLabel("Password to delete account").fill(PASSWORD);
     await page.getByLabel("Type DELETE to confirm").fill("DELETE");
     await page.getByRole("button", { name: "Delete my account" }).click();

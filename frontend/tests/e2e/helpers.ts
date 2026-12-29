@@ -26,18 +26,19 @@ export async function emailedToken(to: string, type: "email_verification" | "pas
   return token;
 }
 
-export async function fillRegistration(page: Page, email: string, role = "athlete", password = PASSWORD, confirm = password) {
+export async function fillRegistration(page: Page, email: string, role: "athlete" | "coach" | "admin" = "athlete", password = PASSWORD, confirm = password) {
   await page.goto("/register");
-  await page.getByLabel("Full name").fill(role === "coach" ? "Casey Coach" : "Alex Athlete");
+  await page.getByLabel("Full name").fill(role === "coach" ? "Casey Coach" : role === "admin" ? "Alex Admin" : "Alex Athlete");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Role").selectOption(role);
+  const roleLabel = role === "coach" ? "Coach" : role === "admin" ? "Admin" : "Athlete";
+  await page.getByRole("radiogroup", { name: "Account role" }).getByRole("radio", { name: new RegExp(`^${roleLabel}\\b`) }).click();
   await page.getByLabel(/^Password/).fill(password);
   await page.getByLabel("Confirm password").fill(confirm);
   await page.getByLabel(/I accept the terms/).check();
-  await page.getByRole("button", { name: "Create account" }).click();
+  await page.getByRole("button", { name: `Create ${roleLabel} Account` }).click();
 }
 
-export async function register(page: Page, email: string, role = "athlete") {
+export async function register(page: Page, email: string, role: "athlete" | "coach" | "admin" = "athlete") {
   await fillRegistration(page, email, role);
   await expect(page.getByRole("status")).toContainText(/account created/i);
 }
@@ -49,7 +50,7 @@ export async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-export async function verifiedUser(page: Page, tag: string, role = "athlete") {
+export async function verifiedUser(page: Page, tag: string, role: "athlete" | "coach" | "admin" = "athlete") {
   const email = uniqueEmail(tag);
   await register(page, email, role);
   await page.goto(`/verify-email?token=${await emailedToken(email, "email_verification")}`);

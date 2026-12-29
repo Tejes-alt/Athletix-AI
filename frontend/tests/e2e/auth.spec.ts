@@ -13,7 +13,7 @@ test.describe("ATHLETIX AI Authentication & Navigation", () => {
   test("register page validates terms acceptance before submit", async ({ page }) => {
     await page.goto("/register");
     await expect(page.getByRole("heading", { name: /create account/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /create account/i })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /create (athlete|coach|admin) account/i })).toBeDisabled();
   });
 
   test("protected profile route prompts unauthenticated users to sign in", async ({ page }) => {

@@ -14,6 +14,7 @@ test("athlete onboarding, profile update and measurement", async ({ page }) => {
   await page.getByLabel("Experience level").selectOption("intermediate");
   await page.getByRole("button", { name: "Save profile" }).click();
   await expect(page.getByRole("status")).toContainText("Profile saved.");
+  await page.getByRole("tab", { name: "Measurements" }).click();
   await page.getByPlaceholder("Height (cm)").fill("180");
   await page.getByPlaceholder("Weight (kg)").fill("81");
   await page.getByRole("button", { name: "Add measurement" }).click();
@@ -34,8 +35,10 @@ test("invite, assign, authorised access, refusal, consent withdrawal", async ({ 
   await expect(coach.getByRole("status")).toContainText("Invitation sent.");
 
   await athlete.reload();
+  await athlete.getByRole("tab", { name: "Coaches & Access" }).click();
   await athlete.getByRole("button", { name: "Accept" }).click();
   await expect(athlete.getByRole("status")).toContainText("Invitation accepted.");
+  await athlete.getByRole("tab", { name: "Profile & Preferences" }).click();
   const consent = athlete.getByLabel(/Allow assigned coaches/);
   await consent.check();
   await athlete.getByRole("button", { name: "Save profile" }).click();
