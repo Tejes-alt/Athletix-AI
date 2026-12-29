@@ -15,16 +15,25 @@ export default defineConfig({
   testDir: "./tests/e2e",
   globalSetup: "./tests/e2e/global-setup.ts",
   timeout: 45_000,
+  globalTimeout: 15 * 60_000,
+  expect: { timeout: 10_000 },
   workers: 1,
   retries: 0,
-  reporter: [["list"]],
-  use: { baseURL: "http://localhost:5173", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  use: {
+    baseURL: "http://localhost:5173",
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+  },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
       command: `${python} -m uvicorn app.main:app --host 127.0.0.1 --port 8000`,
       cwd: path.join(here, "..", "backend"),
       url: "http://127.0.0.1:8000/health/live",
+      timeout: 120_000,
       reuseExistingServer: false,
       env: {
         ...e2eEnv,
@@ -36,6 +45,11 @@ export default defineConfig({
         EXPORT_STORAGE_DIR: path.join(here, "test-results-exports"),
       },
     },
-    { command: "npm run dev -- --port 5173 --strictPort", url: "http://localhost:5173", reuseExistingServer: false },
+    {
+      command: "npm run dev -- --port 5173 --strictPort",
+      url: "http://localhost:5173",
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
   ],
 });

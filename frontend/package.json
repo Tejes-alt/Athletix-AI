@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/markdown.test.mjs",
     "test:e2e": "playwright test",
-    "test:ui": "node --test tests/ui.test.mjs tests/lab.test.mjs tests/stage36.test.mjs tests/knowledge.test.mjs"
+    "test:ui": "node --test --test-timeout=60000 tests/ui.test.mjs tests/lab.test.mjs tests/stage36.test.mjs tests/knowledge.test.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",

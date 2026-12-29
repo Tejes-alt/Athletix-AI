@@ -2,6 +2,8 @@
 // Setup: npm ci && npx playwright install chromium
 // Run:   npm run dev   (other terminal)   then   node --test tests/ui.test.mjs
 import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
 import { after, before, beforeEach, afterEach, test } from "node:test";
 import { createRequire } from "node:module";
 
@@ -40,9 +42,14 @@ const openAi = async () => { await open("/usage"); await page.getByRole("tab", {
 const called = (method, path) => calls.filter((c) => c.method === method && c.path === path);
 
 before(async () => { browser = await chromium.launch(); });
-after(async () => { await browser.close(); });
-beforeEach(async () => { page = await browser.newPage(); calls = []; });
-afterEach(async () => { await page.close(); });
+after(async () => { await browser?.close(); });
+beforeEach(async () => {
+  page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  page.setDefaultNavigationTimeout(15_000);
+  calls = [];
+});
+afterEach(async () => { await page?.close(); });
 
 test("coach: empty states", async () => {
   await mock(); await open("/coach");
@@ -166,10 +173,10 @@ test("layout: no page scrolls sideways at four sizes", async () => {
   await mock(); const bad = [];
   for (const [width, height] of [[1920, 1080], [1366, 768], [768, 1024], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    for (const path of ["/", "/lab", "/lab/new", "/lab/history", "/lab/compare", "/coach", "/usage", "/training", "/training/plan", "/athlete", "/athlete/twin", "/research", "/settings", "/nowhere"]) {
-      await open(path); await page.locator("h1").first().waitFor(); await page.waitForTimeout(150);
-      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) bad.push(`${path} ${width}`);
-      if (width === 390 || width === 1366) await page.screenshot({ path: `/tmp/shot_${width}${path.replace(/\//g, "_")}.png` });
+    for (const routePath of ["/", "/lab", "/lab/new", "/lab/history", "/lab/compare", "/coach", "/usage", "/training", "/training/plan", "/athlete", "/athlete/twin", "/research", "/settings", "/nowhere"]) {
+      await open(routePath); await page.locator("h1").first().waitFor(); await page.waitForTimeout(150);
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) bad.push(`${routePath} ${width}`);
+      if (width === 390 || width === 1366) await page.screenshot({ path: path.join(os.tmpdir(), `shot_${width}${routePath.replace(/\//g, "_")}.png`) });
     }
   }
   assert.deepEqual(bad, []);

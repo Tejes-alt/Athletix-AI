@@ -6,6 +6,8 @@ const { chromium } = createRequire(import.meta.url)("@playwright/test");
 
 test("filters, details, upload, approve, reject, delete", async () => {
   const browser = await chromium.launch(), page = await browser.newPage(), calls = [];
+  page.setDefaultTimeout(10_000);
+  page.setDefaultNavigationTimeout(15_000);
   const doc = (id, sport, extra) => ({ doc: id, title: `Title ${id}`, author: "A", url: "u", topic: "t", sport, chunks: 1, ...extra });
   await page.route("**/api/v1/knowledge**", (route) => {
     const method = route.request().method();

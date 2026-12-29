@@ -19,9 +19,12 @@ const analytics = { total: 3, by_sport: [{ _id: "fitness", count: 3 }], by_techn
     { created_at: "2026-03-04T10:00:00Z", confidence: 0.8, angles: { left_knee: 92, right_knee: 95, left_hip: 75, right_hip: 77 } }] }] };
 
 before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROME_PATH }); });
-after(async () => { await browser.close(); });
+after(async () => { await browser?.close(); });
 beforeEach(async () => {
-  page = await browser.newPage(); calls = [];
+  page = await browser.newPage();
+  page.setDefaultTimeout(10_000);
+  page.setDefaultNavigationTimeout(15_000);
+  calls = [];
   table = {
     "GET /api/v1/athletes/me": [200, { id: "dev-athlete", display_name: "Development athlete", mode: "development" }],
     "GET /api/v1/analysis/history": [200, list],
@@ -39,7 +42,7 @@ beforeEach(async () => {
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   });
 });
-afterEach(async () => { await page.close(); });
+afterEach(async () => { await page?.close(); });
 const see = (text) => page.getByText(text).first().waitFor({ timeout: 4000 });
 const open = (path) => page.goto(BASE + path);
 const called = (method, path) => calls.filter((c) => c.method === method && c.path === path);
